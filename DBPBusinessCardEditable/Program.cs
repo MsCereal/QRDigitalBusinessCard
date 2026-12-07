@@ -21,6 +21,8 @@ namespace DBPBusinessCardEditable
                 .ConfigureWebHostDefaults(webBuilder =>
                 {
                     webBuilder.UseStartup<Startup>();
+                    // Do not reveal the web server name in the "Server" response header
+                    webBuilder.ConfigureKestrel(o => o.AddServerHeader = false);
                 });
     }
 }

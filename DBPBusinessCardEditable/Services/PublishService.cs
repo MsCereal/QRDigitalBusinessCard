@@ -409,9 +409,8 @@ function downloadQr(){
         var sb = new StringBuilder();
         sb.AppendLine("BEGIN:VCARD");
         sb.AppendLine("VERSION:3.0");
-        bool hasNickname = p.ShowPreferredName && !string.IsNullOrWhiteSpace(p.PreferredName);
-        if (p.ShowName  && !string.IsNullOrWhiteSpace(p.Name))   sb.AppendLine($"FN:{p.Name}");
-        if (hasNickname                                          ) sb.AppendLine($"NICKNAME:{p.PreferredName}");
+        // Name: preferred name first (if shown), full name as the second detail — same as the QR
+        foreach (var line in VCard.NameLines(p)) sb.AppendLine(line);
         if (p.ShowTitle && !string.IsNullOrWhiteSpace(p.Title))  sb.AppendLine($"TITLE:{p.Title}");
         if (p.ShowOrg   && !string.IsNullOrWhiteSpace(p.Org))
             sb.AppendLine($"ORG:{p.Org}{(p.ShowDepartment && !string.IsNullOrWhiteSpace(p.Department) ? ";" + p.Department : "")}");

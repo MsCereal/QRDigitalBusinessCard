@@ -4,6 +4,7 @@ using DBPBusinessCardEditable.Models;
 using DBPBusinessCardEditable.Services;
 using Microsoft.AspNetCore.Authentication.Negotiate;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -25,7 +26,7 @@ namespace DBPBusinessCardEditable
                 o.Cookie.Name         = "__dbpaf";
                 o.Cookie.HttpOnly     = true;
                 o.Cookie.SameSite     = Microsoft.AspNetCore.Http.SameSiteMode.Lax;
-                o.Cookie.SecurePolicy = Microsoft.AspNetCore.Http.CookieSecurePolicy.None;
+                o.Cookie.SecurePolicy = Microsoft.AspNetCore.Http.CookieSecurePolicy.SameAsRequest;
             });
 
             // Register MVC with antiforgery exception filter so expired tokens redirect
@@ -36,9 +37,29 @@ namespace DBPBusinessCardEditable
             });
 
             // ── Windows Negotiate Auth (Kerberos / NTLM) ────────────────────
-            services.AddAuthentication(NegotiateDefaults.AuthenticationScheme)
+            // Windows sign-in is used ONLY on the endpoints that name it:
+            //   [Authorize(AuthenticationSchemes = NegotiateDefaults.AuthenticationScheme)] (login steps, /api/me).
+            // There is deliberately NO default sign-in scheme. IIS keeps a Windows sign-in per browser
+            // connection, so with a default scheme some requests carried the user's Windows name and others
+            // did not. The anti-forgery token then belonged to a "different user" and Save failed.
+            // The app's own login is the session (SAM), which every other page uses.
+            services.AddAuthentication(o => o.DefaultChallengeScheme = NegotiateDefaults.AuthenticationScheme)
                     .AddNegotiate();
+            services.Configure<Microsoft.AspNetCore.Builder.IISServerOptions>(o => o.AutomaticAuthentication = false);
             services.AddAuthorization();
+
+            // Keep the keys that protect the session cookie and form tokens in a folder, encrypted with
+            // Windows DPAPI, so open forms and sign-ins survive an IIS app pool restart or recycle.
+            // Folder: next to the card database (e.g. C:\inetpub\eCard_data\keys).
+            var dbPath = Configuration["Database:Path"];
+            if (!string.IsNullOrWhiteSpace(dbPath))
+            {
+                var keysDir = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(dbPath))!, "keys");
+                var dp = services.AddDataProtection()
+                                 .SetApplicationName("DBPBusinessCard")
+                                 .PersistKeysToFileSystem(new DirectoryInfo(keysDir));
+                if (OperatingSystem.IsWindows()) dp.ProtectKeysWithDpapi();
+            }
 
             // ── LDAP / Active Directory ──────────────────────────────────────
             services.Configure<DirectoryOptions>(Configuration.GetSection("Directory"));
@@ -66,7 +87,7 @@ namespace DBPBusinessCardEditable
                 // Lax allows the cookie to be sent on same-site navigations including
                 // plain HTTP — safe for the internal-only app, tighten to Strict in prod over HTTPS
                 o.Cookie.SameSite     = Microsoft.AspNetCore.Http.SameSiteMode.Lax;
-                o.Cookie.SecurePolicy = Microsoft.AspNetCore.Http.CookieSecurePolicy.None;
+                o.Cookie.SecurePolicy = Microsoft.AspNetCore.Http.CookieSecurePolicy.SameAsRequest;
                 o.IdleTimeout         = System.TimeSpan.FromMinutes(sessionMinutes);
             });
 
@@ -143,6 +164,20 @@ namespace DBPBusinessCardEditable
 
             // Auth must come before Authorization
             app.UseAuthentication();
+
+            // Windows identity only where an endpoint asks for it ([Authorize]: login steps, /api/me).
+            // Everywhere else the request is treated as anonymous (the app's login is the session),
+            // so a form's anti-forgery token never depends on whether the browser happened to send
+            // Windows credentials on that connection. Without this, Save failed with
+            // "token was meant for a different claims-based user".
+            app.Use((context, next) =>
+            {
+                var endpoint = context.GetEndpoint();
+                if (endpoint?.Metadata.GetMetadata<Microsoft.AspNetCore.Authorization.IAuthorizeData>() is null)
+                    context.User = new System.Security.Claims.ClaimsPrincipal(new System.Security.Claims.ClaimsIdentity());
+                return next(context);
+            });
+
             app.UseAuthorization();
 
             // API documentation pages: only on a developer machine, not on the live server

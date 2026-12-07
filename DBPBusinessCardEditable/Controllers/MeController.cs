@@ -446,7 +446,7 @@ public class MeController(
 
     /// <summary>Returns the signed-in user's AD data. Used by Edit page JS for pre-fill.</summary>
     [HttpGet("/api/me")]
-    [Authorize]
+    [Authorize(AuthenticationSchemes = Microsoft.AspNetCore.Authentication.Negotiate.NegotiateDefaults.AuthenticationScheme)]
     public IActionResult GetMe()
     {
         var (sam, upn) = ReadIdentity();
@@ -468,7 +468,7 @@ public class MeController(
     }
 
     [HttpGet("/api/me/photo")]
-    [Authorize]
+    [Authorize(AuthenticationSchemes = Microsoft.AspNetCore.Authentication.Negotiate.NegotiateDefaults.AuthenticationScheme)]
     public IActionResult GetMyPhoto()
     {
         var (sam, upn) = ReadIdentity();

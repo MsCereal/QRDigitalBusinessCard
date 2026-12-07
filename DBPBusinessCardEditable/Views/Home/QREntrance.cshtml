@@ -6,6 +6,9 @@
     // The QR shown by default is "Save Contact" (contact details inside the QR, saves instantly).
     // Inactive/expired cards have no contact QR, so they show the normal card QR instead.
     bool contactDefault = Model.IsEffectivelyActive;
+    bool hasNickname    = Model.ShowPreferredName && !string.IsNullOrWhiteSpace(Model.PreferredName);
+    // The name the phone saves (e.g. "Sonny (Israel D. De Castro Jr.)") - same rule as the contact QR
+    string contactName  = DBPBusinessCardEditable.Services.VCard.ContactName(Model);
     var stats = Model.ViewHistory != null ? Model.ViewHistory : new System.Collections.Generic.List<DBPBusinessCardEditable.Models.DailyView>();
     int todayViews = stats.Where(v => v.Date == DateTime.UtcNow.ToString("yyyy-MM-dd")).Sum(v => v.Count);
     int weekViews  = stats.Where(v => string.Compare(v.Date, DateTime.UtcNow.AddDays(-7).ToString("yyyy-MM-dd"), StringComparison.Ordinal) >= 0).Sum(v => v.Count);
@@ -48,6 +51,8 @@
         .profile-photo-placeholder i { font-size: 32px; color: rgba(255,255,255,0.6); }
         .profile-photo-placeholder img { width: 100%; height: 100%; object-fit: cover; display: block; }
         .profile-name { color: #fff; font-size: 20px; font-weight: 800; margin: 10px 0 5px; text-shadow: 0 1px 6px rgba(0,0,0,0.4); }
+        /* Full name under the preferred name (when both are shown) */
+        .profile-fullname { color: #ffffff; font-size: 14px; font-weight: 600; margin: -2px 0 6px; text-shadow: 0 1px 4px rgba(0,0,0,0.4); }
         .profile-title-pill { display: inline-block; background: rgba(255,255,255,0.15); border: 1px solid rgba(255,255,255,0.2); color: #f1f5f9; font-size: 12px; font-weight: 600; padding: 4px 12px; border-radius: 20px; backdrop-filter: blur(4px); }
         .qr-card { position: relative; background: rgba(255,255,255,0.07); border: 1px solid rgba(255,255,255,0.14); border-radius: 20px; padding: 16px; margin-bottom: 0; backdrop-filter: blur(8px); }
         .qr-frame { background: #fff; border-radius: 14px; padding: 12px; display: inline-block; box-shadow: 0 8px 30px rgba(0,0,0,0.4); margin-bottom: 10px; animation: pulse 3s ease-in-out infinite; }
@@ -214,7 +219,16 @@
                 { <div class="profile-photo-placeholder"><img src="/dbp-girl.png" alt="Female" style="width:100%;height:100%;object-fit:cover;" /></div> }
             </div>
         }
-        <p class="profile-name">@Model.Name</p>
+        @* Preferred name first (if shown), full name underneath - same as the online card *@
+        @if (hasNickname)
+        {
+            <p class="profile-name">@Model.PreferredName</p>
+            @if (Model.ShowName && !string.IsNullOrWhiteSpace(Model.Name)) { <p class="profile-fullname">@Model.Name</p> }
+        }
+        else
+        {
+            <p class="profile-name">@Model.Name</p>
+        }
         @if (!string.IsNullOrWhiteSpace(Model.Title))
         { <p class="profile-title-pill">@Model.Title</p> }
     </div>
@@ -240,7 +254,7 @@
             <img src="@(contactDefault ? "/QR/Contact/" : "/QR/Generate/")@Model.CardToken" alt="@(contactDefault ? "Save Contact QR Code" : "QR Code")" id="qrImg" crossorigin="anonymous" />
         </div>
         <p class="qr-instruction"><i class="fa-solid fa-camera" style="margin-right:6px;opacity:0.7;"></i>Scan with your phone camera</p>
-        <p class="qr-sub" id="qrSub">@(contactDefault ? $"to save {Model.Name} to the phone's contacts" : $"to view {Model.Name}'s digital business card")</p>
+        <p class="qr-sub" id="qrSub">@(contactDefault ? $"to save {contactName} to the phone's contacts" : $"to view {Model.Name}'s digital business card")</p>
         <p class="qr-note" id="qrNote"@(contactDefault ? Html.Raw(" style=\"display:block\"") : Html.Raw(""))>Works without internet. If you change your details later, save and share this QR again.</p>
         <button class="btn-save-qr" id="saveQrBtn" onclick="saveQr()" style="margin-top:14px;width:100%;">
             <i class="fa-solid fa-download"></i> Save QR Code
@@ -521,6 +535,7 @@
     var cardUrl = @Json.Serialize(cardUrl);
     var empId   = @Json.Serialize(empId);
     var empName = @Json.Serialize(Model.Name);
+    var contactName = @Json.Serialize(contactName);   // name the phone saves (preferred + full name)
     var qrToken = @Json.Serialize(Model.CardToken);
 
     // Teams & Outlook
@@ -645,7 +660,7 @@
         document.getElementById('qrImg').src = qrSrc();
         document.getElementById('qrImg').alt = isContact ? 'Save Contact QR Code' : 'QR Code';
         document.getElementById('qrSub').textContent = isContact
-            ? "to save " + empName + " to the phone's contacts"
+            ? "to save " + contactName + " to the phone's contacts"
             : "to view " + empName + "'s digital business card";
         document.getElementById('qrNote').style.display = isContact ? 'block' : 'none';
         var c = document.getElementById('qrTypeCard'), k = document.getElementById('qrTypeContact');

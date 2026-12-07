@@ -35,7 +35,7 @@ public class LoginController : Controller
     // is guaranteed to be populated when we get here.
 
     [HttpGet("/auth/windows")]
-    [Authorize]
+    [Authorize(AuthenticationSchemes = Microsoft.AspNetCore.Authentication.Negotiate.NegotiateDefaults.AuthenticationScheme)]
     public IActionResult WindowsAuth([FromQuery] string username)
     {
         // Bounce to the confirm endpoint, carrying the typed username
@@ -47,7 +47,7 @@ public class LoginController : Controller
     // [Authorize] here too: with Kerberos the Windows sign-in is not kept between requests,
     // so without it this step could see no Windows user and show "Windows authentication failed".
     [HttpGet("/login/confirm")]
-    [Authorize]
+    [Authorize(AuthenticationSchemes = Microsoft.AspNetCore.Authentication.Negotiate.NegotiateDefaults.AuthenticationScheme)]
     public IActionResult Confirm([FromQuery] string username)
     {
         username = (username ?? "").Trim().ToLowerInvariant();

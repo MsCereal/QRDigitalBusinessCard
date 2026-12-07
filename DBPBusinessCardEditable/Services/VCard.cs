@@ -12,22 +12,45 @@ namespace DBPBusinessCardEditable.Services;
 /// </summary>
 public static class VCard
 {
+    private static bool Has(bool show, string? v) => show && !string.IsNullOrWhiteSpace(v);
+
+    /// <summary>
+    /// The name the contact is saved under (same rule everywhere: QR, card button, published page):
+    ///  - Preferred name AND full name shown: "Preferred (Full Name)", e.g. "Sonny (Israel D. De Castro Jr.)".
+    ///    Both are in the name itself, because many phones / QR scanner apps drop other fields such as Notes.
+    ///  - Only one of them shown: that one.
+    /// </summary>
+    public static string ContactName(CardProfile p)
+    {
+        bool hasNick = Has(p.ShowPreferredName, p.PreferredName);
+        bool hasFull = Has(p.ShowName, p.Name);
+        if (hasNick && hasFull)
+        {
+            var nick = p.PreferredName.Trim();
+            var full = p.Name.Trim();
+            return string.Equals(nick, full, StringComparison.OrdinalIgnoreCase) ? full : $"{nick} ({full})";
+        }
+        return hasNick ? p.PreferredName.Trim() : hasFull ? p.Name.Trim() : "DBP Employee";
+    }
+
+    /// <summary>
+    /// The contact's name lines. N carries the same name as FN because iPhones show N, not FN.
+    /// </summary>
+    public static IEnumerable<string> NameLines(CardProfile p)
+    {
+        var name = ContactName(p);
+        yield return "N:;" + Esc(name) + ";;;";       // as the given name (names are not split reliably)
+        yield return "FN:" + Esc(name);
+    }
+
     public static string Build(CardProfile p, string? cardUrl)
     {
         var sb = new StringBuilder();
         void Line(string s) => sb.Append(s).Append("\r\n");
-        static bool Has(bool show, string? v) => show && !string.IsNullOrWhiteSpace(v);
-
-        bool hasNick = Has(p.ShowPreferredName, p.PreferredName);
-        string fullName = Has(p.ShowName, p.Name) ? p.Name.Trim()
-                        : hasNick ? p.PreferredName.Trim()
-                        : "DBP Employee";
 
         Line("BEGIN:VCARD");
         Line("VERSION:3.0");
-        Line("N:;" + Esc(fullName) + ";;;");      // full name as given name (names are not split reliably)
-        Line("FN:" + Esc(fullName));
-        if (hasNick && Has(p.ShowName, p.Name)) Line("NICKNAME:" + Esc(p.PreferredName));
+        foreach (var l in NameLines(p)) Line(l);
 
         if (Has(p.ShowOrg, p.Org))
             Line("ORG:" + Esc(p.Org) + (Has(p.ShowDepartment, p.Department) ? ";" + Esc(p.Department) : ""));
@@ -38,8 +61,8 @@ public static class VCard
         if (Has(p.ShowEmail, p.Email))   Line("EMAIL;TYPE=INTERNET,WORK:" + Esc(p.Email));
         if (Has(p.ShowOffice, p.Office)) Line("ADR;TYPE=WORK:;;" + Esc(p.Office) + ";;;;");
 
-        // Link to the full online card (works whenever the phone can reach the eCard site)
-        if (!string.IsNullOrWhiteSpace(cardUrl)) Line("URL:" + Esc(cardUrl));
+        // The link to the online card is left out of the saved contact for now (phones list it as "homepage").
+        // Only links the employee chose to show (GitHub, LinkedIn, website) are added.
         if (Has(p.ShowGitHub, p.GitHub)       && SafeLinks.IsWebUrl(p.GitHub))    Line("URL:" + Esc(p.GitHub));
         if (Has(p.ShowLinkedIn, p.LinkedIn)   && SafeLinks.IsWebUrl(p.LinkedIn))  Line("URL:" + Esc(p.LinkedIn));
         if (Has(p.ShowPortfolio, p.Portfolio) && SafeLinks.IsWebUrl(p.Portfolio)) Line("URL:" + Esc(p.Portfolio));

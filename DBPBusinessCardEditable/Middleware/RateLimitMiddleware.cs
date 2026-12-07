@@ -28,14 +28,17 @@ namespace DBPBusinessCardEditable.Middleware
 
         public async Task InvokeAsync(HttpContext context)
         {
-            // Only rate-limit API routes
-            if (!context.Request.Path.StartsWithSegments("/api"))
+            // Rate-limit API routes, and /check (anyone can call it, so it must not be usable to list employee IDs)
+            bool isApi   = context.Request.Path.StartsWithSegments("/api");
+            bool isCheck = context.Request.Path.StartsWithSegments("/check");
+            if (!isApi && !isCheck)
             {
                 await _next(context);
                 return;
             }
 
-            string ip = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+            // Separate counter per group, so browsing the site does not use up the API allowance
+            string ip = (isCheck ? "check:" : "api:") + (context.Connection.RemoteIpAddress?.ToString() ?? "unknown");
             var now = DateTime.UtcNow;
 
             var entry = _counters.AddOrUpdate(ip,

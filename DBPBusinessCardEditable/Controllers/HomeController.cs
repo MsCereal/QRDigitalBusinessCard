@@ -1,4 +1,4 @@
-﻿using DBPBusinessCardEditable.Models;
+using DBPBusinessCardEditable.Models;
 using DBPBusinessCardEditable.Services;
 using Microsoft.AspNetCore.Mvc;
 using System;
@@ -33,11 +33,8 @@ namespace DBPBusinessCardEditable.Controllers
             if (!profile.IsEffectivelyActive)
                 return View("CardUnavailable", profile);
 
-            // X-Forwarded-For is sent by the visitor's browser/proxy, so only accept a real IP address
-            var fwd      = Request.Headers["X-Forwarded-For"].FirstOrDefault()?.Split(',')[0].Trim();
-            var ip       = (fwd is not null && System.Net.IPAddress.TryParse(fwd, out var fwdIp) ? fwdIp.ToString() : null)
-                           ?? HttpContext.Connection.RemoteIpAddress?.ToString()
-                           ?? "Unknown";
+            // Use the real connection address only. X-Forwarded-For is set by the visitor and can be faked.
+            var ip       = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "Unknown";
             var ua       = Request.Headers["User-Agent"].ToString();
             var scanType = (src == "qr") ? "qr" : "direct";
             _cards.RecordView(token, ip, ua, scanType);
@@ -63,9 +60,8 @@ namespace DBPBusinessCardEditable.Controllers
             var sb = new VCardBuilder();
             sb.AppendLine("BEGIN:VCARD");
             sb.AppendLine("VERSION:3.0");
-            if (p.ShowName   && !string.IsNullOrWhiteSpace(p.Name))   sb.AppendLine($"FN:{p.Name}");
-            if (p.ShowPreferredName && !string.IsNullOrWhiteSpace(p.PreferredName))
-                sb.AppendLine($"NICKNAME:{p.PreferredName}");
+            // Name: preferred name first (if shown), full name as the second detail — same as the QR
+            foreach (var line in Services.VCard.NameLines(p)) sb.AppendLine(line);
             if (p.ShowTitle  && !string.IsNullOrWhiteSpace(p.Title))  sb.AppendLine($"TITLE:{p.Title}");
             // Single ORG line — include department as second component when both are shown
             if (p.ShowOrg && !string.IsNullOrWhiteSpace(p.Org))
@@ -84,8 +80,6 @@ namespace DBPBusinessCardEditable.Controllers
                 foreach (var e in p.ExtraInfo)
                     if (!string.IsNullOrWhiteSpace(e.Value))
                         sb.AppendLine($"X-SOCIALPROFILE;TYPE={e.Label}:{e.Value}");
-            if (p.ShowPreferredName && !string.IsNullOrWhiteSpace(p.PreferredName))
-                sb.AppendLine($"NICKNAME:{p.PreferredName}");
             sb.AppendLine($"REV:{p.LastUpdated:yyyyMMddTHHmmssZ}");
             sb.AppendLine("END:VCARD");
 

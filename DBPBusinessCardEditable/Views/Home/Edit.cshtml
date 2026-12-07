@@ -412,8 +412,9 @@
                 <p class="hint" id="activeHint">@(Model.IsActive ? "Your card is visible to anyone with the link." : "Your card is hidden — visitors see 'Card Unavailable'.")</p>
             </div>
 
-            <!-- ATM Card Expiry -->
-            <div class="form-group span-2">
+            <!-- ATM Card Expiry: HIDDEN FOR NOW (remove style="display:none" to show it again).
+                 The input stays in the form so a card's existing expiry is kept unchanged on Save. -->
+            <div class="form-group span-2" style="display:none;">
                 <div class="field-header">
                     <label><i class="fa-solid fa-credit-card" style="margin-right:5px;color:#2563eb;font-size:10px;"></i>ATM Card Expiry <span style="font-weight:400;text-transform:none;letter-spacing:0;color:#9ca3af;">(MM/YY)</span><span id="expiryBadge" style="display:none;"></span></label>
                     @if (Model.IsExpired)
@@ -455,7 +456,7 @@
                         <button type="button" id="eyeName" class="eye-toggle @(!Model.ShowName ? "hidden" : "")" onclick="eyeToggle('hShowName','eyeName','fieldName')" title="Toggle visibility"><i class="fa-regular @(Model.ShowName ? "fa-eye" : "fa-eye-slash")"></i></button>
                     </div>
                 </div>
-                <input type="text" id="fieldName" name="Name" value="@Model.Name" placeholder="e.g. Sea Den E. Puri" maxlength="80" required class="@(!Model.ShowName ? "field-hidden" : "")" />
+                <input type="text" id="fieldName" name="Name" value="@Model.Name" placeholder="e.g. Jose Rizal" maxlength="80" required class="@(!Model.ShowName ? "field-hidden" : "")" />
                 @if (!Model.ShowName) { <p class="hide-hint">Hidden from your card.</p> }
             </div>
 
@@ -768,6 +769,33 @@
             </button>
             <button type="button" onclick="confirmPin()" style="flex:1;padding:11px;border:none;border-radius:10px;background:#2563eb;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">
                 Confirm
+            </button>
+        </div>
+    </div>
+</div>
+
+<!-- Save confirmation popup — "Don't ask me again" is remembered in this browser only -->
+<div id="saveConfirmOverlay" onclick="closeSaveConfirm()" style="display:none;position:fixed;inset:0;z-index:200;background:rgba(0,0,0,0.5);backdrop-filter:blur(4px);align-items:center;justify-content:center;">
+    <div onclick="event.stopPropagation()" style="background:#fff;border-radius:20px;padding:28px 24px;max-width:380px;width:90%;box-shadow:0 20px 60px rgba(0,0,0,0.25);" role="dialog" aria-modal="true" aria-labelledby="saveConfirmTitle">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:14px;">
+            <div style="width:38px;height:38px;border-radius:10px;background:#eff6ff;display:flex;align-items:center;justify-content:center;flex-shrink:0;">
+                <i class="fa-solid fa-floppy-disk" style="color:#2563eb;font-size:16px;"></i>
+            </div>
+            <div>
+                <p style="font-size:15px;font-weight:800;color:#0f172a;" id="saveConfirmTitle">Save changes?</p>
+                <p style="font-size:12px;color:#4b5563;">Your card and QR code will be updated with these details.</p>
+            </div>
+        </div>
+        <label style="display:flex;align-items:center;gap:8px;font-size:13px;color:#374151;margin:4px 0 16px;cursor:pointer;">
+            <input type="checkbox" id="saveConfirmSkip" style="width:16px;height:16px;cursor:pointer;" />
+            Don't ask me again
+        </label>
+        <div style="display:flex;gap:8px;">
+            <button type="button" onclick="closeSaveConfirm()" style="flex:1;padding:11px;border:1.5px solid #e5e7eb;border-radius:10px;background:#fff;color:#374151;font-size:14px;font-weight:700;cursor:pointer;">
+                Cancel
+            </button>
+            <button type="button" id="saveConfirmBtn" onclick="confirmSave()" style="flex:1;padding:11px;border:none;border-radius:10px;background:#2563eb;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">
+                Save
             </button>
         </div>
     </div>
@@ -1118,7 +1146,7 @@
             if (rpin) { rpin.value = ''; setTimeout(function(){ rpin.focus(); }, 100); }
         } else {
             if (!confirm('Reset your card? All info will be cleared. This cannot be undone.')) return;
-            document.querySelector('form[action="/me/reset"]').submit();
+            _formDirty = false; document.querySelector('form[action="/me/reset"]').submit();
         }
     }
     function closeResetPinModal() {
@@ -1129,7 +1157,7 @@
         document.getElementById('editResetPinHidden').value = pin;
         document.getElementById('resetPinModalOverlay').style.display = 'none';
         if (!confirm('Reset your card? All info will be cleared. This cannot be undone.')) return;
-        document.querySelector('form[action="/me/reset"]').submit();
+        _formDirty = false; document.querySelector('form[action="/me/reset"]').submit();
     }
 
     // ── PIN Modal ──────────────────────────────────────────────────────────────
@@ -1139,18 +1167,43 @@
 
     function pinEl(id) { return document.getElementById(id); }
     function validPin(v) { return /^\d{4,6}$/.test(v); }
-    function submitCardForm() { document.querySelector('form[action="/me/save"]').submit(); }
+    // form.submit() skips the 'submit' event, so clear the unsaved-changes flag here (no 'Leave site?' prompt)
+    function submitCardForm() { _formDirty = false; document.querySelector('form[action="/me/save"]').submit(); }
 
     // Is this edit session unlocked? (A card with a PIN asks for it BEFORE this page opens.)
     var pinUnlocked = @(DBPBusinessCardEditable.Services.PinSession.IsUnlocked(Context.Session, Context.Session.GetString("SAM") ?? "") ? "true" : "false");
 
     function handleSave() {
-        // Just turned the PIN on: type the new PIN once to confirm it before saving
-        if (!cardHasPin && pinPlan === 'set') { openPinModal('confirmNew'); return; }
+        // A PIN just turned on is not asked again here: "Set a PIN" already had it typed twice (must match).
         // Has a PIN but the unlock ran out (idle too long): ask again, your typed changes are kept
+        // (The PIN popup already asks them to confirm, so it replaces the "Save changes?" popup.)
         if (cardHasPin && !pinUnlocked && !pinEl('cardPinInput').value) { openPinModal('save'); return; }
+        askThenSave();
+    }
+
+    // "Save changes?" popup. "Don't ask me again" is kept in this browser (localStorage) only.
+    var SKIP_SAVE_CONFIRM = 'dbpSkipSaveConfirm';
+    function skipSaveConfirm() {
+        try { return localStorage.getItem(SKIP_SAVE_CONFIRM) === '1'; } catch (e) { return false; }
+    }
+    function askThenSave() {
+        if (skipSaveConfirm()) { submitCardForm(); return; }
+        pinEl('saveConfirmSkip').checked = false;
+        pinEl('saveConfirmOverlay').style.display = 'flex';
+        setTimeout(function () { pinEl('saveConfirmBtn').focus(); }, 100);
+    }
+    function closeSaveConfirm() { pinEl('saveConfirmOverlay').style.display = 'none'; }
+    function confirmSave() {
+        if (pinEl('saveConfirmSkip').checked) {
+            try { localStorage.setItem(SKIP_SAVE_CONFIRM, '1'); } catch (e) { /* storage blocked: ask again next time */ }
+        }
+        closeSaveConfirm();
         submitCardForm();
     }
+    // Esc closes the popup
+    document.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Escape' && pinEl('saveConfirmOverlay').style.display === 'flex') closeSaveConfirm();
+    });
 
     function clearPinPlan() {
         pinEl('cardPinInput').value = '';
@@ -1170,14 +1223,13 @@
 
         var text = {
             save:   ['Enter Your PIN',  'Enter your PIN to confirm and save your changes.'],
-            confirmNew: ['Confirm Your New PIN', 'Type the PIN you just chose, to make sure you remember it.'],
             set:    ['Set a PIN',       'Optional. Stops other people from editing your card.'],
             change: ['Change PIN',      'Enter your current PIN, then choose a new one.'],
             remove: ['Turn Off PIN',    'Enter your current PIN to turn it off.']
         }[mode];
         pinEl('pinModalTitle').textContent = text[0];
         pinEl('pinModalSub').textContent   = text[1];
-        pinEl('pinCurLabel').textContent   = (mode === 'confirmNew') ? 'Your new PIN' : 'Current PIN';
+        pinEl('pinCurLabel').textContent   = 'Current PIN';
 
         var needCur = mode !== 'set', needNew = (mode === 'set' || mode === 'change');
         pinEl('pinRowCur').style.display  = needCur ? '' : 'none';
@@ -1224,15 +1276,6 @@
             if (nw !== nw2)    { pinFail('The two new PINs do not match.', 'pinModalNew2'); return; }
         }
 
-        if (pinMode === 'confirmNew') {                // must match the PIN they just chose
-            if (cur !== pinEl('newPinInput').value) {
-                pinFail('That is not the PIN you chose. Try again, or press Cancel and choose a new one.', 'pinModalCur');
-                return;
-            }
-            closePinModal();
-            submitCardForm();
-            return;
-        }
         if (pinMode === 'save') {
             pinEl('cardPinInput').value = cur;         // just confirming a normal save
             closePinModal();
