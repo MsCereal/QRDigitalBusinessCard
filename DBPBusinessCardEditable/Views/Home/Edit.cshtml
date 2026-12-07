@@ -605,16 +605,20 @@
             </div><!-- /.fields-grid -->
 
             <div class="divider"></div>
-            <p class="section-title">Additional Info <span style="font-weight:400;text-transform:none;letter-spacing:0;color:#9ca3af;">(your own fields)</span></p>
-            <p class="hint" style="margin-bottom:10px;">Add social media, messaging apps, or any other info you want on your card.</p>
+            <p class="section-title">Additional Info <span style="color:#dc2626;font-weight:800;letter-spacing:0.5px;">[FOR FUTURE USE]</span></p>
+            <p class="hint" style="margin-bottom:10px;">Not yet included when your QR code is scanned and saved to a phone's contacts. You can add social media, messaging apps or other info now for later use.</p>
             <div id="extraInfoList">
                 @if (Model.ExtraInfo != null)
                 {
                     for (int i = 0; i < Model.ExtraInfo.Count; i++)
                     {
-                        var allLabels2 = new[]{"Facebook","Instagram","Twitter / X","TikTok","YouTube","Messenger","WhatsApp","Viber","Telegram","Skype","Discord","Snapchat","Department","Birthday","Other"};
-                        var labelIcons2 = new System.Collections.Generic.Dictionary<string,string>{{"Facebook","📘"},{"Instagram","📷"},{"Twitter / X","🐦"},{"TikTok","🎵"},{"YouTube","▶️"},{"Messenger","💬"},{"WhatsApp","📱"},{"Viber","📳"},{"Telegram","✈️"},{"Skype","🔵"},{"Discord","🎮"},{"Snapchat","👻"},{"Department","🏢"},{"Birthday","🎂"},{"Other","✏️"}};
                         var currentLabel2 = Model.ExtraInfo[i].Label;
+                        // "Department" is no longer offered (the form has its own Department field).
+                        // A row saved earlier as "Department" keeps it, so the label is not silently changed.
+                        var allLabels2 = currentLabel2 == "Department"
+                            ? new[]{"Facebook","Instagram","Twitter / X","TikTok","YouTube","Messenger","WhatsApp","Viber","Telegram","Skype","Discord","Snapchat","Department","Birthday","Other"}
+                            : new[]{"Facebook","Instagram","Twitter / X","TikTok","YouTube","Messenger","WhatsApp","Viber","Telegram","Skype","Discord","Snapchat","Birthday","Other"};
+                        var labelIcons2 = new System.Collections.Generic.Dictionary<string,string>{{"Facebook","📘"},{"Instagram","📷"},{"Twitter / X","🐦"},{"TikTok","🎵"},{"YouTube","▶️"},{"Messenger","💬"},{"WhatsApp","📱"},{"Viber","📳"},{"Telegram","✈️"},{"Skype","🔵"},{"Discord","🎮"},{"Snapchat","👻"},{"Department","🏢"},{"Birthday","🎂"},{"Other","✏️"}};
                         var selectHtml2 = new System.Text.StringBuilder();
                         selectHtml2.Append($"<select class=\"extra-select\" name=\"ExtraInfo[{i}].Label\">");
                         foreach (var opt in allLabels2) {
@@ -951,7 +955,7 @@
         var list = document.getElementById('extraInfoList');
         var row = document.createElement('div');
         row.className = 'extra-row';
-        var opts = ['Facebook','Instagram','Twitter / X','TikTok','YouTube','Messenger','WhatsApp','Viber','Telegram','Skype','Discord','Snapchat','Department','Birthday','Other'];
+        var opts = ['Facebook','Instagram','Twitter / X','TikTok','YouTube','Messenger','WhatsApp','Viber','Telegram','Skype','Discord','Snapchat','Birthday','Other'];   // no "Department": the form has its own field
         var selectHtml = '<select class="extra-select" name="ExtraInfo[' + extraIndex + '].Label">';
         var icons = {'Facebook':'📘','Instagram':'📷','Twitter / X':'🐦','TikTok':'🎵','YouTube':'▶️','Messenger':'💬','WhatsApp':'📱','Viber':'📳','Telegram':'✈️','Skype':'🔵','Discord':'🎮','Snapchat':'👻','Department':'🏢','Birthday':'🎂','Other':'✏️'};
         opts.forEach(function(o) { selectHtml += '<option value="' + o + '">' + (icons[o]||'') + ' ' + o + '</option>'; });
@@ -983,6 +987,24 @@
     function pBtn(icon, text) {
         return '<div style="display:flex;align-items:center;gap:7px;padding:6px 10px;margin:3px 0;border-radius:8px;border:1.5px solid #2563eb;color:#2563eb;font-size:11px;font-weight:700;">'
              + '<i class="' + icon + '" style="width:13px;text-align:center;font-size:11px;"></i>' + text + '</div>';
+    }
+
+    // Typed text is shown as text, never as HTML
+    function esc(v) {
+        return String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+                        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+    function shortUrl(v) { return v.replace(/^https?:\/\/(www\.)?/i, '').replace(/\/$/, ''); }
+    function pHead(text) {
+        return '<p style="font-size:9px;font-weight:800;color:#64748b;letter-spacing:1px;text-transform:uppercase;margin:10px 0 2px;text-align:left;">' + esc(text) + '</p>';
+    }
+    function pRow(icon, label, value) {
+        return '<div style="display:flex;gap:8px;align-items:flex-start;padding:4px 2px;text-align:left;">'
+             + '<i class="' + icon + '" style="width:14px;text-align:center;color:#2563eb;font-size:11px;margin-top:3px;flex-shrink:0;"></i>'
+             + '<div style="min-width:0;">'
+             +   '<div style="font-size:9px;color:#94a3b8;font-weight:700;text-transform:uppercase;letter-spacing:0.3px;">' + esc(label) + '</div>'
+             +   '<div style="font-size:11px;color:#0f172a;word-break:break-word;">' + esc(value) + '</div>'
+             + '</div></div>';
     }
 
     function updatePreview() {
@@ -1034,17 +1056,16 @@
             if (dEl) { dEl.textContent = dept; dEl.style.display = (sDept && dept) ? '' : 'none'; }
             var oEl = document.getElementById('prevOrg' + s);
             if (oEl) { oEl.textContent = org; oEl.style.display = (sOrg && org) ? '' : 'none'; }
-            // Buttons
+            // Details: the actual contact details, links and additional info (not just button names)
             var btns = document.getElementById('prevBtns' + s);
             if (btns) {
-                var html = '';
-                if (sPhone && phone) html += pBtn('fa-solid fa-phone', 'Call Now');
-                if (sEmail && email) html += pBtn('fa-solid fa-envelope', 'Send Email');
-                if ((sPhone && phone) || (sEmail && email)) html += pBtn('fa-solid fa-address-card', 'Save Contact');
-                if (sGH && github)   html += pBtn('fa-brands fa-github', 'View GitHub');
-                if (sLI && linkedin) html += pBtn('fa-brands fa-linkedin', 'View LinkedIn');
-                if (sPF && portfolio)html += pBtn('fa-solid fa-globe', 'Visit Website');
-                if (sOffice && office) html += pBtn('fa-solid fa-location-dot', office.length > 24 ? office.slice(0,24)+'…' : office);
+                var html = '', contact = '', links = '', extra = '';
+                if (sPhone && phone)   contact += pRow('fa-solid fa-phone', 'Phone', phone);
+                if (sEmail && email)   contact += pRow('fa-solid fa-envelope', 'Email', email);
+                if (sOffice && office) contact += pRow('fa-solid fa-location-dot', 'Office', office);
+                if (sGH && github)     links += pRow('fa-brands fa-github', 'GitHub', shortUrl(github));
+                if (sLI && linkedin)   links += pRow('fa-brands fa-linkedin', 'LinkedIn', shortUrl(linkedin));
+                if (sPF && portfolio)  links += pRow('fa-solid fa-globe', 'Website', shortUrl(portfolio));
                 // Extra info rows
                 var extraRows = document.querySelectorAll('#extraInfoList .extra-row');
                 var extraIcons = {'facebook':'fa-brands fa-facebook','instagram':'fa-brands fa-instagram','twitter':'fa-brands fa-x-twitter','x.com':'fa-brands fa-x-twitter','tiktok':'fa-brands fa-tiktok','youtube':'fa-brands fa-youtube','messenger':'fa-brands fa-facebook-messenger','whatsapp':'fa-brands fa-whatsapp','viber':'fa-brands fa-viber','telegram':'fa-brands fa-telegram','skype':'fa-brands fa-skype','discord':'fa-brands fa-discord','snapchat':'fa-brands fa-snapchat','department':'fa-solid fa-building','birthday':'fa-solid fa-cake-candles'};
@@ -1057,8 +1078,11 @@
                     var icon = 'fa-solid fa-link';
                     Object.keys(extraIcons).forEach(function(k) { if (labelKey.includes(k)) icon = extraIcons[k]; });
                     var displayLabel = (ttl && ttl.value.trim()) ? ttl.value.trim() : sel.value;
-                    html += pBtn(icon, displayLabel.length > 22 ? displayLabel.slice(0,22)+'…' : displayLabel);
+                    extra += pRow(icon, displayLabel, shortUrl(val.value.trim()));
                 });
+                if (contact) html += pHead('Contact') + contact;
+                if (links)   html += pHead('Links') + links;
+                if (extra)   html += pHead('Additional Info') + extra;
                 btns.style.display = html ? '' : 'none';
                 btns.innerHTML = html;
             }
